@@ -1,0 +1,39 @@
+name: Collect Student ID to JSON
+
+# 触发条件：手动触发 + 前端 API 触发
+on:
+  repository_dispatch:
+    types: [submit-student-id] # 与前端 event_type 一致
+
+jobs:
+  collect-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 创建 submissions 文件夹（若不存在）
+        run: mkdir -p submissions
+
+      - name: 写入数据到 JSON 文件
+        env:
+          STUDENT_ID: ${{ github.event.client_payload.student_id }}
+          TIMESTAMP: ${{ github.event.repository.updated_at }}
+        run: |
+          # 定义 JSON 文件路径
+          JSON_FILE="submissions/student_ids.json"
+          # 初始化 JSON 文件（若不存在则创建空数组）
+          if [ ! -f "$JSON_FILE" ]; then
+              echo "[]" > "$JSON_FILE"
+          fi
+          # 拼接新数据
+          NEW_DATA=$(jq -n --arg id "$STUDENT_ID" --arg ts "$TIMESTAMP" '{"student_id": $id, "submit_time": $ts}')
+          # 将新数据追加到 JSON 数组，并去重（根据 student_id 去重）
+          jq --argjson new "$NEW_DATA" '. + [$new] | unique_by(.student_id)' "$JSON_FILE" > temp.json
+          mv temp.json "$JSON_FILE"
+
+      - name: 提交并推送更改
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "收集学号：${{ github.event.client_payload.student_id }}"
+          file_pattern: "submissions/student_ids.json"
